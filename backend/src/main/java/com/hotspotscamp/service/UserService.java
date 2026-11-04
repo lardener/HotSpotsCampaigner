@@ -160,6 +160,7 @@ public class UserService {
         Mono<User> lookup = Mono.empty();
 
         // 1. Raw provider sub match (e.g. google-oauth2|1050000000000 -> 1050000000000)
+        //    Safe: cryptographically tied to the IdP token, not guessable from public data.
         if (identity.contains("|")) {
             String rawSub = identity.substring(identity.indexOf('|') + 1).trim();
             if (!rawSub.isBlank()) {
@@ -168,43 +169,22 @@ public class UserService {
             }
         }
 
-        // 2. Email match (exact and case-insensitive against email and external_id)
+        // 2. IdP-verified email match only.
+        //    Matches against the email column (and external_id for legacy rows that used email as key).
+        //    Email prefix and display-name heuristics are intentionally omitted: they are not
+        //    cryptographically bound to the IdP identity and could allow account takeover where an
+        //    attacker registers "victim@attacker.com" to match a victim whose username is "victim".
         if (email != null && !email.isBlank()) {
             String normalizedEmail = email.trim().toLowerCase();
             // Prefer a row that already holds a real provider sub so that, when
             // multiple rows share an email, we migrate the legacy one and never
             // overwrite the canonical account's external_id.
             lookup = lookup.switchIfEmpty(Mono.defer(() -> userRepository.findEmailUserPreferringSub(normalizedEmail)))
-                    .switchIfEmpty(Mono.defer(() -> userRepository.findByEmailIgnoreCase(normalizedEmail)))
-                    .switchIfEmpty(Mono.defer(() -> userRepository.findByExternalId(normalizedEmail)))
-                    .switchIfEmpty(Mono.defer(() -> userRepository.findByExternalIdIgnoreCase(normalizedEmail)));
-
-            // 3. Email username prefix match (e.g. desersharkey@gmail.com -> desersharkey)
-            if (normalizedEmail.contains("@")) {
-                String prefix = normalizedEmail.substring(0, normalizedEmail.indexOf('@')).trim();
-                if (!prefix.isBlank()) {
-                    lookup = lookup.switchIfEmpty(Mono.defer(() -> userRepository.findByExternalId(prefix)))
-                            .switchIfEmpty(Mono.defer(() -> userRepository.findByExternalIdIgnoreCase(prefix)))
-                            .switchIfEmpty(Mono.defer(() -> userRepository.findByDisplayName(prefix)))
-                            .switchIfEmpty(Mono.defer(() -> userRepository.findByDisplayNameIgnoreCase(prefix)));
-                }
-            }
+                    .switchIfEmpty(Mono.defer(() -> userRepository.findByEmailIgnoreCase(normalizedEmail)));
         }
 
-        // 4. Suffix / Identity match against display name and external ID
-        if (identity.contains("|")) {
-            String suffix = identity.substring(identity.indexOf('|') + 1).trim();
-            if (!suffix.isBlank()) {
-                lookup = lookup.switchIfEmpty(Mono.defer(() -> userRepository.findByDisplayName(suffix)))
-                        .switchIfEmpty(Mono.defer(() -> userRepository.findByDisplayNameIgnoreCase(suffix)))
-                        .switchIfEmpty(Mono.defer(() -> userRepository.findByExternalIdIgnoreCase(suffix)));
-            }
-        }
-
-        lookup = lookup.switchIfEmpty(Mono.defer(() -> userRepository.findByDisplayName(identity)))
-                .switchIfEmpty(Mono.defer(() -> userRepository.findByDisplayNameIgnoreCase(identity)))
-                .switchIfEmpty(Mono.defer(() -> userRepository.findByExternalIdIgnoreCase(identity)))
-                .switchIfEmpty(Mono.defer(() -> findByUuidIfApplicable(identity)));
+        // 3. Internal UUID fallback (for sessions using the UUID as external_id).
+        lookup = lookup.switchIfEmpty(Mono.defer(() -> findByUuidIfApplicable(identity)));
 
         return lookup.doOnNext(u -> u.setNew(false));
     }

@@ -186,14 +186,17 @@ public class CampaignGraphQLController {
     }
 
     @SchemaMapping(typeName = "Campaign", field = "campaignInvites")
-    public Flux<CampaignInvite> getCampaignInvites(Campaign campaign) {
+    public Flux<CampaignInvite> getCampaignInvites(Campaign campaign, Principal principal) {
         log.trace("[TRACE] Entering getCampaignInvites for campaign: {}", campaign.getId());
         UUID id = campaign.getId();
-        if (id == null) {
-            log.trace("[TRACE] Exiting getCampaignInvites (null id)");
+        if (id == null || isAnonymous(principal)) {
+            log.trace("[TRACE] Exiting getCampaignInvites (null id or anonymous)");
             return Flux.empty();
         }
-        return campaignService.getCampaignInvites(id)
+        return isManager(campaign, principal)
+                .flatMapMany(isMgr -> Boolean.TRUE.equals(isMgr)
+                        ? campaignService.getCampaignInvites(id)
+                        : Flux.empty())
                 .doOnTerminate(() -> log.trace("[TRACE] Exiting getCampaignInvites"));
     }
 
@@ -349,9 +352,13 @@ public class CampaignGraphQLController {
     }
 
     @MutationMapping
-    public Mono<Boolean> joinCampaign(@Argument String token, @Argument @NonNull UUID detachmentId) {
+    public Mono<Boolean> joinCampaign(@Argument String token, @Argument @NonNull UUID detachmentId,
+            Principal principal) {
         log.trace("[TRACE] Entering joinCampaign: detachmentId={}", detachmentId);
-        return campaignService.joinCampaign(token, detachmentId)
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required to join campaign"));
+        }
+        return campaignService.joinCampaign(token, detachmentId, principal.getName())
                 .doOnTerminate(() -> log.trace("[TRACE] Exiting joinCampaign"));
     }
 

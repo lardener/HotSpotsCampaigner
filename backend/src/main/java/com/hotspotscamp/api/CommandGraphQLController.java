@@ -91,22 +91,30 @@ public class CommandGraphQLController {
     @QueryMapping
     public Mono<CommandAssetsResponse> commandAssets(@Argument UUID commandId, Principal principal) {
         log.trace("[TRACE] Entering commandAssets: id={}", commandId);
-        if (commandId == null) {
-            log.trace("[TRACE] Exiting commandAssets (null id)");
+        if (commandId == null || principal == null) {
+            log.trace("[TRACE] Exiting commandAssets (invalid args)");
             return Mono.empty();
         }
-        return commandService.getAssetsByCommandId(commandId)
+        String userId = principal.getName();
+        return commandService.isAuthorizedForCommand(commandId, userId)
+                .flatMap(authorized -> Boolean.TRUE.equals(authorized)
+                        ? commandService.getAssetsByCommandId(commandId)
+                        : Mono.empty())
                 .doOnTerminate(() -> log.trace("[TRACE] Exiting commandAssets"));
     }
 
     @SubscriptionMapping
-    public Flux<MercenaryCommand> ledgerUpdated(@Argument UUID commandId) {
+    public Flux<MercenaryCommand> ledgerUpdated(@Argument UUID commandId, Principal principal) {
         log.trace("[TRACE] Entering ledgerUpdated: id={}", commandId);
-        if (commandId == null) {
-            log.trace("[TRACE] Exiting ledgerUpdated (null id)");
+        if (commandId == null || principal == null) {
+            log.trace("[TRACE] Exiting ledgerUpdated (null id or principal)");
             return Flux.empty();
         }
-        return ledgerService.getCommandUpdates(commandId)
+        String userId = principal.getName();
+        return commandService.isAuthorizedForCommand(commandId, userId)
+                .flatMapMany(authorized -> Boolean.TRUE.equals(authorized)
+                        ? ledgerService.getCommandUpdates(commandId)
+                        : Flux.empty())
                 .doOnTerminate(() -> log.trace("[TRACE] Exiting ledgerUpdated"));
     }
 

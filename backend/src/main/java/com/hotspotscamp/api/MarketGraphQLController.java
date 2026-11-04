@@ -17,6 +17,7 @@
  */
 package com.hotspotscamp.api;
 
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,6 +32,7 @@ import com.hotspotscamp.entity.CampaignMarket;
 import com.hotspotscamp.entity.CombatUnit;
 import com.hotspotscamp.enums.MarketType;
 import com.hotspotscamp.enums.RuleSet;
+import com.hotspotscamp.service.CampaignService;
 import com.hotspotscamp.service.MarketService;
 
 import lombok.RequiredArgsConstructor;
@@ -41,6 +43,7 @@ import reactor.core.publisher.Mono;
 public class MarketGraphQLController {
 
     private final MarketService marketService;
+    private final CampaignService campaignService;
 
     @QueryMapping
     public Mono<CampaignMarket> campaignMarket(@Argument UUID campaignId) {
@@ -57,42 +60,93 @@ public class MarketGraphQLController {
                 .toList();
     }
 
+    /**
+     * Imports units from an external URL into a campaign market listing.
+     * Requires the caller to be the theater manager.
+     */
     @MutationMapping
     public Mono<String> importUnitsToMarket(
             @Argument UUID campaignId,
             @Argument String url,
             @Argument MarketType marketType,
-            @Argument RuleSet ruleSet) {
-        return marketService.importUnitsToMarkdown(campaignId, url, marketType, ruleSet);
+            @Argument RuleSet ruleSet,
+            Principal principal) {
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required"));
+        }
+        return campaignService.requireCampaignManager(campaignId, principal.getName())
+                .flatMap(__ -> marketService.importUnitsToMarkdown(campaignId, url, marketType, ruleSet));
     }
 
+    /**
+     * Saves a markdown listing for a campaign market slot.
+     * Requires the caller to be the theater manager.
+     */
     @MutationMapping
     public Mono<Boolean> saveMarketMarkdown(
             @Argument UUID campaignId,
             @Argument MarketType marketType,
             @Argument String markdown,
-            @Argument UUID factionId) {
-        return marketService.saveMarketMarkdown(campaignId, marketType, markdown, factionId)
+            @Argument UUID factionId,
+            Principal principal) {
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required"));
+        }
+        return campaignService.requireCampaignManager(campaignId, principal.getName())
+                .flatMap(__ -> marketService.saveMarketMarkdown(campaignId, marketType, markdown, factionId))
                 .map(m -> true);
     }
 
+    /**
+     * Generates a unit market link from a scraper URL.
+     * Requires authentication to prevent misuse.
+     */
     @MutationMapping
-    public Mono<String> generateUnitMarketLink(@Argument String url) {
+    public Mono<String> generateUnitMarketLink(@Argument String url, Principal principal) {
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required"));
+        }
         return marketService.generateUnitMarketLink(url);
     }
 
+    /**
+     * Generates a pilot market link from a URL.
+     * Requires authentication to prevent misuse.
+     */
     @MutationMapping
-    public Mono<String> generatePilotMarketLink(@Argument String url) {
+    public Mono<String> generatePilotMarketLink(@Argument String url, Principal principal) {
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required"));
+        }
         return Mono.just(marketService.generatePilotMarketLink(url));
     }
 
+    /**
+     * Generates a random pilot hire link for a campaign.
+     * Requires the caller to be the theater manager.
+     */
     @MutationMapping
-    public Mono<String> generateRandomPilotLink(@Argument UUID campaignId, @Argument String weightClass) {
-        return Mono.just(marketService.generatePilotHireLink(campaignId, weightClass));
+    public Mono<String> generateRandomPilotLink(
+            @Argument UUID campaignId,
+            @Argument String weightClass,
+            Principal principal) {
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required"));
+        }
+        return campaignService.requireCampaignManager(campaignId, principal.getName())
+                .map(__ -> marketService.generatePilotHireLink(campaignId, weightClass));
     }
 
+    /**
+     * Performs a Scrapper's Yard unit draw for a campaign.
+     * Requires the caller to be the theater manager.
+     */
     @MutationMapping
-    public Mono<CombatUnit> scrapperDraw(@Argument UUID campaignId) {
-        return marketService.scrapperDraw(campaignId);
+    public Mono<CombatUnit> scrapperDraw(@Argument UUID campaignId, Principal principal) {
+        if (principal == null) {
+            return Mono.error(new RuntimeException("Authentication required"));
+        }
+        return campaignService.requireCampaignManager(campaignId, principal.getName())
+                .flatMap(__ -> marketService.scrapperDraw(campaignId));
     }
 }

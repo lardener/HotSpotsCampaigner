@@ -30,6 +30,7 @@ import org.springframework.stereotype.Controller;
 
 import com.hotspotscamp.entity.DetachmentContractOverride;
 import com.hotspotscamp.service.DetachmentContractNegotiationService;
+import com.hotspotscamp.service.DetachmentService;
 import com.hotspotscamp.service.UserService;
 
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class DetachmentContractNegotiationController {
     private static final DateTimeFormatter ISO_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
     private final DetachmentContractNegotiationService negotiationService;
+    private final DetachmentService detachmentService;
     private final UserService userService;
 
     /**
@@ -81,8 +83,9 @@ public class DetachmentContractNegotiationController {
         }
 
         String userId = principal.getName();
-        return userService.resolveOrCreateUser(userId)
-                .flatMapMany(user -> {
+        return detachmentService.verifyDetachmentOwnership(input.detachmentId(), userId)
+                .then(userService.resolveOrCreateUser(userId))
+                .flatMap(user -> {
                     UUID userIdObj = user.getId();
                     DetachmentContractOverride override = DetachmentContractOverride.builder()
                             .id(UUID.randomUUID())
@@ -114,7 +117,6 @@ public class DetachmentContractNegotiationController {
                     return negotiationService.saveNegotiation(override)
                             .map(this::toNegotiationResponse);
                 })
-                .next()
                 .switchIfEmpty(Mono.error(new RuntimeException("Failed to save negotiation")));
     }
 
@@ -132,19 +134,10 @@ public class DetachmentContractNegotiationController {
         }
 
         String userId = principal.getName();
-        return userService.resolveOrCreateUser(userId)
-                .flatMap(user -> {
-                    UUID userIdObj = user.getId();
-                    return negotiationService.findByCampaignAndOwner(campaignId, userIdObj)
-                            .flatMap(override -> {
-                                if (override.getDetachmentId().equals(detachmentId)) {
-                                    return negotiationService.deleteByDetachment(detachmentId)
-                                            .thenReturn(true);
-                                }
-                                return Mono.just(false);
-                            })
-                            .switchIfEmpty(Mono.just(false));
-                });
+        return detachmentService.verifyDetachmentOwnership(detachmentId, userId)
+                .then(negotiationService.deleteByDetachment(detachmentId))
+                .thenReturn(true)
+                .onErrorReturn(false);
     }
 
     private DetachmentContractNegotiation toNegotiationResponse(DetachmentContractOverride override) {

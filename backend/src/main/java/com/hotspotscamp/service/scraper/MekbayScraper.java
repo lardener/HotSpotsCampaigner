@@ -80,7 +80,17 @@ public class MekbayScraper implements UnitScraper {
 
     @Override
     public boolean supports(String url) {
-        return url != null && url.toLowerCase().contains("mekbay.com");
+        if (url == null) return false;
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    && host != null
+                    && (host.equalsIgnoreCase("mekbay.com")
+                            || host.toLowerCase().endsWith(".mekbay.com"));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Override

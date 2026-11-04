@@ -18,6 +18,7 @@
 package com.hotspotscamp.service.scraper;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Objects;
 
 import org.jsoup.Jsoup;
@@ -43,7 +44,17 @@ public class MordelScraper implements UnitScraper {
 
     @Override
     public boolean supports(String url) {
-        return url != null && url.contains("mordel.net");
+        if (url == null) return false;
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && host != null
+                    && (host.equalsIgnoreCase("mordel.net")
+                            || host.equalsIgnoreCase("www.mordel.net"));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Override

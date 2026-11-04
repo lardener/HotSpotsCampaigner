@@ -113,22 +113,18 @@ class UserServiceTest {
     }
 
     @Test
-    void migratesLegacyUserWhenEmailPrefixMatchesDisplayNameOrExternalId() {
-        UUID legacyId = UUID.randomUUID();
+    void doesNotMigrateLegacyUserWhenEmailPrefixMatchesDisplayNameOrExternalId() {
         String auth0Identity = "auth0|65f8a9b1c2d3e4f5a6b7c8d9";
         String email = "desersharkey@gmail.com";
 
-        User legacy = user(legacyId, "desersharkey", null, "desersharkey", "ROLE_AUTHENTICATED");
-        User saved = user(legacyId, auth0Identity, email, "desersharkey", "ROLE_AUTHENTICATED");
-
         when(userRepository.findByExternalId(auth0Identity)).thenReturn(Mono.empty());
         when(userRepository.findEmailUserPreferringSub("desersharkey@gmail.com")).thenReturn(Mono.empty());
-        when(userRepository.findByExternalId("desersharkey")).thenReturn(Mono.just(legacy));
-        when(userRepository.save(any(User.class))).thenReturn(Mono.just(saved));
+        when(userRepository.findByEmailIgnoreCase("desersharkey@gmail.com")).thenReturn(Mono.empty());
+        when(userRepository.save(any(User.class)))
+                .thenAnswer(inv -> Mono.just(inv.getArgument(0, User.class)));
 
         StepVerifier.create(userService.resolveOrCreateUser(auth0Identity, "ROLE_AUTHENTICATED", email))
                 .assertNext(u -> {
-                    assertEquals(legacyId, u.getId());
                     assertEquals(auth0Identity, u.getExternalId());
                     assertEquals(email, u.getEmail());
                 })
@@ -136,20 +132,17 @@ class UserServiceTest {
     }
 
     @Test
-    void migratesLegacyUserWhenDisplayNameMatches() {
-        UUID legacyId = UUID.randomUUID();
-        String auth0Identity = "auth0|desersharkey";
-
-        User legacy = user(legacyId, "old-external-id", null, "desersharkey", "ROLE_AUTHENTICATED");
-        User saved = user(legacyId, auth0Identity, null, "desersharkey", "ROLE_AUTHENTICATED");
+    void doesNotMigrateLegacyUserWhenDisplayNameMatches() {
+        String auth0Identity = "auth0|some-new-sub";
 
         when(userRepository.findByExternalId(auth0Identity)).thenReturn(Mono.empty());
-        when(userRepository.findByDisplayName("desersharkey")).thenReturn(Mono.just(legacy));
-        when(userRepository.save(any(User.class))).thenReturn(Mono.just(saved));
+        when(userRepository.findByExternalId("some-new-sub")).thenReturn(Mono.empty());
+        when(userRepository.findByExternalIdIgnoreCase("some-new-sub")).thenReturn(Mono.empty());
+        when(userRepository.save(any(User.class)))
+                .thenAnswer(inv -> Mono.just(inv.getArgument(0, User.class)));
 
         StepVerifier.create(userService.resolveOrCreateUser(auth0Identity, "ROLE_AUTHENTICATED", null))
                 .assertNext(u -> {
-                    assertEquals(legacyId, u.getId());
                     assertEquals(auth0Identity, u.getExternalId());
                 })
                 .verifyComplete();

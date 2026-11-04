@@ -66,6 +66,7 @@ public class CampaignService {
     private final ContractRepository contractRepository;
     private final CampaignInviteRepository campaignInviteRepository;
     private final DetachmentRepository detachmentRepository;
+    private final DetachmentService detachmentService;
     private final UserService userService;
     private final InviteService inviteService;
     private final RuleConfigurationService configService;
@@ -133,6 +134,25 @@ public class CampaignService {
 
     public Mono<Campaign> findById(UUID id) {
         return campaignRepository.findById(id);
+    }
+
+    /**
+     * Resolves the user and asserts they are the theater manager of the given
+     * campaign. Returns the {@link Campaign} on success, or fails with a
+     * {@link RuntimeException} if access is denied. Used to guard market
+     * write operations against unauthorized callers.
+     */
+    public Mono<Campaign> requireCampaignManager(UUID campaignId, String userId) {
+        return userService.resolveOrCreateUser(userId)
+                .switchIfEmpty(Mono.error(new RuntimeException("Access Denied: User not found.")))
+                .flatMap(user -> campaignRepository.findById(campaignId)
+                .switchIfEmpty(Mono.error(new RuntimeException("Campaign not found: " + campaignId)))
+                .map(camp -> {
+                    if (!camp.getManagerId().equals(user.getId().toString())) {
+                        throw new RuntimeException("Access Denied: Only the theater manager can perform this operation.");
+                    }
+                    return camp;
+                }));
     }
 
     public Mono<String> getPrimaryEmployer(UUID campaignId) {
@@ -260,14 +280,20 @@ public class CampaignService {
                 .doOnTerminate(() -> log.trace("[TRACE] Finished createInvite"));
     }
 
-    public Mono<Boolean> joinCampaign(String token, @NonNull UUID detachmentId) {
-        return inviteService.validateAndConsumeInvite(token)
+    /**
+     * Processes an invite-token-based campaign join. Verifies that the caller
+     * actually owns {@code detachmentId} before assigning it to the campaign,
+     * preventing BOLA/IDOR where an attacker could supply a victim's detachment ID.
+     */
+    public Mono<Boolean> joinCampaign(String token, @NonNull UUID detachmentId, String userId) {
+        return detachmentService.verifyDetachmentOwnership(detachmentId, userId)
+                .flatMap(__ -> inviteService.validateAndConsumeInvite(token)
                 .flatMap(invite -> detachmentRepository.findById(detachmentId)
                 .flatMap(det -> {
                     det.setNew(false);
                     det.setCampaignId(invite.getCampaignId());
                     return detachmentRepository.save(det).thenReturn(true);
-                }))
+                })))
                 .transformDeferred(transactionalOperator::transactional);
     }
 
@@ -275,16 +301,18 @@ public class CampaignService {
      * Automated join flow: generates a one-time token server-side, validates
      * it, and assigns the detachment to the campaign in a single operation.
      * This is used by authenticated users who browse and join campaigns
-     * directly.
+     * directly. Ownership of {@code detachmentId} is verified before any
+     * state is mutated.
      *
-     * @param campaignId the campaign to join
+     * @param campaignId   the campaign to join
      * @param detachmentId the detachment to deploy
-     * @param userId the authenticated user (used for token recipient naming)
+     * @param userId       the authenticated user (used for ownership check and token naming)
      * @return true if the detachment was successfully assigned
      */
     public Mono<Boolean> joinCampaignAuto(@NonNull UUID campaignId, @NonNull UUID detachmentId, String userId) {
         log.trace("[TRACE] Starting joinCampaignAuto: campaignId={}, detachmentId={}, userId={}", campaignId, detachmentId, userId);
-        return inviteService.autoGenerateJoinToken(campaignId, userId)
+        return detachmentService.verifyDetachmentOwnership(detachmentId, userId)
+                .flatMap(__ -> inviteService.autoGenerateJoinToken(campaignId, userId))
                 .flatMap(invite -> {
                     String rawToken = invite.getToken();
                     log.debug("[AUTO-JOIN] Token generated, validating and joining...");

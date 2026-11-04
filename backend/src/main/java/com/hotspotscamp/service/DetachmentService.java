@@ -183,4 +183,28 @@ public class DetachmentService {
                 .map(cmd -> cmd.getOwnerId().equals(user.getId().toString()))
                 .defaultIfEmpty(false));
     }
+
+    /**
+     * Verifies that the requesting user owns the mercenary command that owns the
+     * given detachment. Used to prevent BOLA/IDOR in campaign join flows where
+     * callers supply an arbitrary {@code detachmentId}.
+     *
+     * @return {@code Mono<true>} when ownership is confirmed, or
+     *         {@code Mono.error} with {@link RuntimeException("Access Denied")} otherwise.
+     */
+    public Mono<Boolean> verifyDetachmentOwnership(@NonNull UUID detachmentId, String userId) {
+        log.trace("[TRACE] Verifying detachment ownership: detachmentId={}, userId={}", detachmentId, userId);
+        return userService.resolveOrCreateUser(userId)
+                .switchIfEmpty(Mono.error(new RuntimeException("Access Denied: User not found.")))
+                .flatMap(user -> detachmentRepository.findById(detachmentId)
+                .switchIfEmpty(Mono.error(new RuntimeException("Access Denied: Detachment not found.")))
+                .flatMap(det -> commandRepository.findById(det.getMercenaryCommandId())
+                .switchIfEmpty(Mono.error(new RuntimeException("Access Denied: Command not found.")))
+                .map(cmd -> {
+                    if (!cmd.getOwnerId().equals(user.getId().toString())) {
+                        throw new RuntimeException("Access Denied: You do not own this detachment.");
+                    }
+                    return true;
+                })));
+    }
 }

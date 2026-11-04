@@ -17,6 +17,8 @@
  */
 package com.hotspotscamp.service.scraper;
 
+import java.net.URI;
+
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -37,7 +39,17 @@ public class MulScraper implements UnitScraper {
 
     @Override
     public boolean supports(String url) {
-        return url.contains("masterunitlist.info");
+        if (url == null) return false;
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    && host != null
+                    && (host.equalsIgnoreCase("masterunitlist.info")
+                            || host.equalsIgnoreCase("www.masterunitlist.info"));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Override

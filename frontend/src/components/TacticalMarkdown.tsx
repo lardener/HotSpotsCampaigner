@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import React from 'react'
-import Markdown from 'react-markdown'
+import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 interface TacticalMarkdownProps {
@@ -28,7 +28,7 @@ export const TacticalMarkdown: React.FC<TacticalMarkdownProps> = ({ content, onA
   return (
     <Markdown
       remarkPlugins={[remarkGfm]}
-      urlTransform={(url) => (url.startsWith('hsc://') ? url : url)}
+      urlTransform={(url) => (url.startsWith('hsc://') ? url : defaultUrlTransform(url))}
       components={{
         a: ({ href, children, ...props }: any) => {
           // Handle custom HSC action protocol by intercepting the click
