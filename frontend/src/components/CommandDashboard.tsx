@@ -96,6 +96,7 @@ export const CommandDashboard: React.FC<CommandDashboardProps> = ({
     inputInitialValue?: string
     inputType?: string
     inputLabel?: string
+    table?: React.ReactNode
   } | null>(null)
 
   // Synchronize selection with prop changes (e.g. from Navigation Tree)
@@ -326,15 +327,40 @@ export const CommandDashboard: React.FC<CommandDashboardProps> = ({
     refetch()
   }
 
-  const handleDeleteUnit = async (id: string) => {
+  const handleDeleteUnit = async (unit: CombatUnit) => {
+    const model = unit.model || 'UNKNOWN MODEL'
     setOverlay({
       title: 'CONFIRM ASSET DESTRUCTION',
       message: 'SCRAP THIS ASSET? THIS ACTION IS PERMANENT.',
       variant: 'alert',
       confirmLabel: 'CONFIRM',
       cancelLabel: 'ABORT',
+      table: (
+        <table className="tactical-table">
+          <thead>
+            <tr>
+              <th title="Chassis of the unit (ex. Shadow Hawk)">MODEL</th>
+              <th className="text-center" title="Variant of the unit (ex. SHD-2K)">
+                VARIANT
+              </th>
+              <th className="text-center">VALUE (BV [PV])</th>
+              <th className="text-center">STATUS</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr key={unit.id}>
+              <td>{model}</td>
+              <td className="text-center">{unit.variant || '---'}</td>
+              <td className="text-center">
+                {unit.bv} [{unit.pv}]
+              </td>
+              <td className="text-center">{unit.status}</td>
+            </tr>
+          </tbody>
+        </table>
+      ),
       onConfirm: () => {
-        deleteUnit({ variables: { unitId: id } })
+        deleteUnit({ variables: { unitId: unit.id } })
         setOverlay(null)
       },
     })
@@ -913,7 +939,7 @@ export const CommandDashboard: React.FC<CommandDashboardProps> = ({
                                 color: 'var(--terminal-alert)',
                                 borderColor: 'var(--terminal-alert)',
                               }}
-                              onClick={() => handleDeleteUnit(u.id)}
+                              onClick={() => handleDeleteUnit(u)}
                             >
                               X
                             </button>
@@ -1181,6 +1207,7 @@ export const CommandDashboard: React.FC<CommandDashboardProps> = ({
           inputInitialValue={overlay.inputInitialValue}
           inputType={overlay.inputType}
           inputLabel={overlay.inputLabel}
+          table={overlay.table}
         >
           {overlay.children}
         </TerminalOverlay>

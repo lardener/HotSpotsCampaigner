@@ -36,6 +36,7 @@ spring:
           auth0:
             client-id: ${AUTH0_CLIENT_ID:your-client-id-here}
             client-secret: ${AUTH0_CLIENT_SECRET:your-client-secret-here}
+            authorization-grant-type: authorization_code
             scope:
               - openid
               - profile
@@ -44,8 +45,13 @@ spring:
             redirect-uri: '{baseUrl}/login/oauth2/code/{registrationId}'
         provider:
           auth0:
-            # Issuer URI enables OIDC discovery of all endpoints from Auth0
-            issuer-uri: https://${AUTH0_DOMAIN:your-tenant.us.auth0.com}/
+            # Explicit endpoints instead of issuer-uri so Spring does not attempt
+            # synchronous OIDC discovery at startup, preventing startup failure
+            # when running locally in Docker or when external connectivity is delayed.
+            authorization-uri: https://${AUTH0_DOMAIN:your-tenant.us.auth0.com}/authorize
+            token-uri: https://${AUTH0_DOMAIN:your-tenant.us.auth0.com}/oauth/token
+            user-info-uri: https://${AUTH0_DOMAIN:your-tenant.us.auth0.com}/userinfo
+            jwk-set-uri: https://${AUTH0_DOMAIN:your-tenant.us.auth0.com}/.well-known/jwks.json
             user-name-attribute: sub
 
 server:

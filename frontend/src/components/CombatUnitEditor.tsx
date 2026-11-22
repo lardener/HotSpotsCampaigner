@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useMutation, useQuery } from '@apollo/client/react'
 import {
   useFloating,
@@ -27,6 +27,7 @@ import {
   FloatingFocusManager,
 } from '@floating-ui/react'
 import { TerminalOverlay } from './TerminalOverlay'
+import { ImportNotification, ImportPhaseInfo } from './ImportNotification'
 import { CombatUnit, CombatUnitUpdateInput } from '../types/generated'
 import { UnitType, UnitStatus, TechBase } from '../types/helpers'
 import { calculateReconfigureCost, calculatePurchasePrice } from '../util/pricingUtils'
@@ -60,9 +61,9 @@ export const CombatUnitEditor: React.FC<CombatUnitEditorProps> = ({
   mode,
   onSave,
   onCancel,
-  unitTypes,
-  unitStatuses,
-  techBases,
+  unitTypes = ['BM', 'CV', 'BA', 'PM'],
+  unitStatuses = ['OPERATIONAL', 'MAINTENANCE', 'DESTROYED', 'MOTHBALLED'],
+  techBases = ['Inner Sphere', 'Clan', 'Mixed'],
   availableSP,
   detachmentId,
   overridePrice,
@@ -71,14 +72,14 @@ export const CombatUnitEditor: React.FC<CombatUnitEditorProps> = ({
     (): CombatUnit => ({
       id: '',
       model: 'NEW UNIT',
-      type: unitTypes[0] || 'BM',
+      type: unitTypes?.[0] || 'BM',
       variant: '',
-      techBase: techBases[0] || 'Inner Sphere',
+      techBase: techBases?.[0] || 'Inner Sphere',
       tonnage: 0,
       asSize: 0,
       bv: 0,
       pv: 0,
-      status: unitStatuses[0] || 'OPERATIONAL',
+      status: unitStatuses?.[0] || 'OPERATIONAL',
       detachmentId: detachmentId ?? null, // Ensure undefined from props is null
     }),
     [unitTypes, unitStatuses, techBases, detachmentId],
@@ -121,12 +122,41 @@ export const CombatUnitEditor: React.FC<CombatUnitEditorProps> = ({
     inputLabel?: string
   } | null>(null)
 
+  const [importNotification, setImportNotification] = useState<{
+    isOpen: boolean
+    status: 'in_progress' | 'completed' | 'failed'
+    phases: ImportPhaseInfo[]
+    url?: string
+    error?: string
+    importedUnitSummary?: string
+  }>({
+    isOpen: false,
+    status: 'in_progress',
+    phases: [],
+  })
+  const phaseTimersRef = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  useEffect(() => {
+    return () => {
+      phaseTimersRef.current.forEach(clearTimeout)
+      phaseTimersRef.current = []
+    }
+  }, [])
+
+  const handleCloseImportNotification = useCallback(() => {
+    phaseTimersRef.current.forEach(clearTimeout)
+    phaseTimersRef.current = []
+    setImportNotification((prev) => ({ ...prev, isOpen: false }))
+  }, [])
+
   const { refs, context } = useFloating({
     open: true,
-    onOpenChange: (open) => !open && onCancel(),
+    onOpenChange: (open) => {
+      if (!open && !importNotification.isOpen) onCancel()
+    },
   })
 
-  const dismiss = useDismiss(context)
+  const dismiss = useDismiss(context, { enabled: !importNotification.isOpen })
   const role = useRole(context, { role: 'dialog' })
   const { getFloatingProps } = useInteractions([dismiss, role])
 
@@ -293,13 +323,38 @@ export const CombatUnitEditor: React.FC<CombatUnitEditorProps> = ({
       return
     }
 
+    const currentUrl = importLink.trim()
+    phaseTimersRef.current.forEach(clearTimeout)
+    phaseTimersRef.current = []
+
+    // Pop up notification that import is in progress
+    setImportNotification({
+      isOpen: true,
+      status: 'in_progress',
+      url: currentUrl,
+      phases: [
+        {
+          id: 'phase1_technical',
+          label: 'PHASE 1: CORE TECHNICAL SPECIFICATIONS',
+          description: 'Model, Variant, Technology, Tonnage, Battle Value (BV)',
+          status: 'in_progress',
+        },
+        {
+          id: 'phase2_alpha_strike',
+          label: 'PHASE 2: ALPHA STRIKE COMBAT DATA',
+          description: 'Point Value (PV), Unit Type, Alpha Strike Size',
+          status: 'pending',
+        },
+      ],
+    })
+
     setIsSaving(true)
     try {
       const result = await importAssets({
         variables: {
           commandId,
           detachmentId: detachmentId || null, // Use the prop detachmentId for imported units
-          link: importLink,
+          link: currentUrl,
         },
       })
 
@@ -307,28 +362,114 @@ export const CombatUnitEditor: React.FC<CombatUnitEditorProps> = ({
       if (importedUnits && importedUnits.length > 0) {
         const imported = importedUnits[0]
         if (imported) {
+          // --- Phase 1: Core Technical Data ---
+          // Update unit form state with Phase 1 fields
           setFormData((prev) => ({
             ...prev,
             model: imported.model ?? prev.model,
             variant: imported.variant ?? prev.variant,
-            type: (imported.type as CombatUnit['type']) ?? prev.type,
             techBase: (imported.techBase as CombatUnit['techBase']) ?? prev.techBase,
             tonnage: imported.tonnage ?? prev.tonnage,
-            asSize: imported.asSize ?? prev.asSize,
             bv: imported.bv ?? prev.bv,
+          }))
+
+          const phase1Details = [
+            imported.model ? `MODEL: ${imported.model}` : null,
+            imported.variant ? `VARIANT: ${imported.variant}` : null,
+            imported.tonnage != null ? `TONNAGE: ${imported.tonnage}T` : null,
+            imported.bv != null ? `BV: ${imported.bv}` : null,
+            imported.techBase ? `TECH: ${imported.techBase}` : null,
+          ]
+            .filter(Boolean)
+            .join(' | ')
+
+          // Update notification state for Phase 1 completion & start Phase 2
+          setImportNotification((prev) => ({
+            ...prev,
+            phases: [
+              {
+                id: 'phase1_technical',
+                label: 'PHASE 1: CORE TECHNICAL SPECIFICATIONS',
+                description: 'Model, Variant, Technology, Tonnage, Battle Value (BV)',
+                status: 'completed',
+                details: phase1Details,
+              },
+              {
+                id: 'phase2_alpha_strike',
+                label: 'PHASE 2: ALPHA STRIKE COMBAT DATA',
+                description: 'Point Value (PV), Unit Type, Alpha Strike Size',
+                status: 'in_progress',
+              },
+            ],
+          }))
+
+          // Brief delay so state transition is perceptible
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 350)
+            phaseTimersRef.current.push(timer)
+          })
+
+          // --- Phase 2: Alpha Strike Data ---
+          // Update unit form state with Phase 2 fields
+          setFormData((prev) => ({
+            ...prev,
+            type: (imported.type as CombatUnit['type']) ?? prev.type,
+            asSize: imported.asSize ?? prev.asSize,
             pv: imported.pv ?? prev.pv,
           }))
+
+          const phase2Details = [
+            imported.type ? `TYPE: ${imported.type}` : null,
+            imported.asSize != null ? `SIZE: ${imported.asSize}` : null,
+            imported.pv != null ? `PV: ${imported.pv}` : null,
+          ]
+            .filter(Boolean)
+            .join(' | ')
+
+          const summary = `${imported.model ?? 'UNIT'}${imported.variant ? ` ${imported.variant}` : ''}`
+
+          // Update notification state for Phase 2 completion & full import completion
+          setImportNotification((prev) => ({
+            ...prev,
+            status: 'completed',
+            importedUnitSummary: summary,
+            phases: [
+              {
+                id: 'phase1_technical',
+                label: 'PHASE 1: CORE TECHNICAL SPECIFICATIONS',
+                description: 'Model, Variant, Technology, Tonnage, Battle Value (BV)',
+                status: 'completed',
+                details: phase1Details,
+              },
+              {
+                id: 'phase2_alpha_strike',
+                label: 'PHASE 2: ALPHA STRIKE COMBAT DATA',
+                description: 'Point Value (PV), Unit Type, Alpha Strike Size',
+                status: 'completed',
+                details: phase2Details,
+              },
+            ],
+          }))
+
+          setImportLink('')
         }
-        setImportLink('')
+      } else {
+        throw new Error('NO UNIT RECORDS RETRIEVED FROM LINK.')
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err)
-      setOverlay({
-        title: 'DATA SCRAPE FAILURE',
-        message: 'LINK FORMAT NOT RECOGNIZED OR SITE UNREACHABLE.',
-        variant: 'alert',
-        onConfirm: () => setOverlay(null),
-      })
+      const errorMsg =
+        err?.message && !err.message.includes('ApolloError')
+          ? err.message
+          : 'LINK FORMAT NOT RECOGNIZED OR SITE UNREACHABLE.'
+      setImportNotification((prev) => ({
+        ...prev,
+        status: 'failed',
+        error: errorMsg,
+        phases: prev.phases.map((p) =>
+          p.status === 'in_progress' ? { ...p, status: 'failed' } : p,
+        ),
+      }))
     } finally {
       setIsSaving(false)
     }
@@ -772,6 +913,16 @@ export const CombatUnitEditor: React.FC<CombatUnitEditorProps> = ({
           </div>
         </FloatingFocusManager>
       </FloatingOverlay>
+
+      <ImportNotification
+        isOpen={importNotification.isOpen}
+        status={importNotification.status}
+        phases={importNotification.phases}
+        url={importNotification.url}
+        error={importNotification.error}
+        importedUnitSummary={importNotification.importedUnitSummary}
+        onClose={handleCloseImportNotification}
+      />
 
       {overlay && (
         <TerminalOverlay

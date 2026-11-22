@@ -43,6 +43,7 @@ export interface TerminalOverlayProps {
   inputLabel?: string
   children?: React.ReactNode
   headerActions?: React.ReactNode
+  table?: React.ReactNode
 }
 
 export const TerminalOverlay: React.FC<TerminalOverlayProps> = ({
@@ -62,6 +63,7 @@ export const TerminalOverlay: React.FC<TerminalOverlayProps> = ({
   inputLabel = 'INPUT',
   children,
   headerActions,
+  table,
 }) => {
   const { refs, context } = useFloating({
     open: true,
@@ -111,6 +113,11 @@ export const TerminalOverlay: React.FC<TerminalOverlayProps> = ({
             >
               <div className="overlay-body">
                 <p className="mb-10">{message}</p>
+                {table && (
+                  <div className="table-scroll-wrapper" style={{ marginBottom: '20px' }}>
+                    {table}
+                  </div>
+                )}
                 {showInputField && (
                   <div className="status-bar theme-amber mt-10">
                     <label
