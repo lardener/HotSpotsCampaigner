@@ -60,7 +60,9 @@ describe('ImportNotification', () => {
 
     expect(screen.getByTestId('import-notification')).toBeInTheDocument()
     expect(screen.getByText(/IMPORT IN PROGRESS/i)).toBeInTheDocument()
-    expect(screen.getByText(/https:\/\/masterunitlist.info\/Unit\/Details\/123/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/https:\/\/masterunitlist.info\/Unit\/Details\/123/i),
+    ).toBeInTheDocument()
     expect(screen.getByText(/PHASE 1: CORE TECHNICAL SPECIFICATIONS/i)).toBeInTheDocument()
     expect(screen.getByText(/PHASE 2: ALPHA STRIKE COMBAT DATA/i)).toBeInTheDocument()
     expect(screen.getByText(/SYNCING.../i)).toBeInTheDocument()

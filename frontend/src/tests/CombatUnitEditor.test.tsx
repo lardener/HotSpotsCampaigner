@@ -21,10 +21,7 @@ import { ApolloClient, InMemoryCache } from '@apollo/client'
 import { ApolloProvider } from '@apollo/client/react'
 import { MockLink } from '@apollo/client/testing'
 import { CombatUnitEditor } from '../components/CombatUnitEditor'
-import {
-  GetCampaignMetadataDocument,
-  ImportAssetsDocument,
-} from '../types/operations'
+import { GetCampaignMetadataDocument, ImportAssetsDocument } from '../types/operations'
 
 const metadataMock = {
   request: {

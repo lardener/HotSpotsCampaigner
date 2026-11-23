@@ -234,12 +234,8 @@ export const ImportNotification: React.FC<ImportNotificationProps> = ({
                     {phase.status === 'in_progress' && (
                       <span className="theme-amber blink-fast">▶ SYNCING...</span>
                     )}
-                    {phase.status === 'pending' && (
-                      <span style={{ opacity: 0.5 }}>○ PENDING</span>
-                    )}
-                    {phase.status === 'failed' && (
-                      <span className="theme-red">✕ FAILED</span>
-                    )}
+                    {phase.status === 'pending' && <span style={{ opacity: 0.5 }}>○ PENDING</span>}
+                    {phase.status === 'failed' && <span className="theme-red">✕ FAILED</span>}
                   </span>
                 </div>
 
@@ -300,9 +296,7 @@ export const ImportNotification: React.FC<ImportNotificationProps> = ({
             >
               ✓ ASSET SPECIFICATIONS SYNCHRONIZED
               {importedUnitSummary && (
-                <div style={{ marginTop: '4px', fontWeight: 'bold' }}>
-                  {importedUnitSummary}
-                </div>
+                <div style={{ marginTop: '4px', fontWeight: 'bold' }}>{importedUnitSummary}</div>
               )}
             </div>
           )}
@@ -344,4 +338,3 @@ export const ImportNotification: React.FC<ImportNotificationProps> = ({
     </div>
   )
 }
-
