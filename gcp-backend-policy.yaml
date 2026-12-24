@@ -1,0 +1,60 @@
+# Sticky sessions for Spring WebFlux in-memory WebSession across 2 backend replicas
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: backend-session-policy
+  namespace: battletech-campaigner
+spec:
+  default:
+    sessionAffinity:
+      type: GENERATED_COOKIE
+      cookieTtlSec: 172800 # 48 hours, matching previous nginx affinity TTL
+  targetRef:
+    group: ""
+    kind: Service
+    name: backend-service
+---
+# Load balancer health check for backend-service.
+# Uses TCP until /actuator/health is added by docs/plans/plan-observability.md
+# (GCP ALB's default GET / health check would otherwise fail with 404).
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: backend-healthcheck-policy
+  namespace: battletech-campaigner
+spec:
+  default:
+    checkIntervalSec: 15
+    timeoutSec: 5
+    healthyThreshold: 2
+    unhealthyThreshold: 3
+    config:
+      type: TCP
+      tcpHealthCheck:
+        portSpecification: USE_SERVING_PORT
+  targetRef:
+    group: ""
+    kind: Service
+    name: backend-service
+---
+# Load balancer health check for frontend-service (served on containerPort 3000)
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: frontend-healthcheck-policy
+  namespace: battletech-campaigner
+spec:
+  default:
+    checkIntervalSec: 15
+    timeoutSec: 5
+    healthyThreshold: 2
+    unhealthyThreshold: 3
+    config:
+      type: HTTP
+      httpHealthCheck:
+        requestPath: /
+        portSpecification: USE_SERVING_PORT
+  targetRef:
+    group: ""
+    kind: Service
+    name: frontend-service

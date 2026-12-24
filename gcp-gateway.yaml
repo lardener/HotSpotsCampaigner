@@ -1,0 +1,31 @@
+# GKE Global External Application Load Balancer via Gateway API.
+# Prerequisites in GCP before applying:
+#   1. Reserve a global static IP named "hotspotscampaigner-ip":
+#      gcloud compute addresses create hotspotscampaigner-ip --global
+#   2. Create a Certificate Manager Google-managed cert + map named "hotspotscampaigner-certmap"
+#      for hotspotscampaigner.app and www.hotspotscampaigner.app (see docs/plans/plan-gcp-migration.md).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: hotspotscampaigner-gateway
+  namespace: battletech-campaigner
+  annotations:
+    networking.gke.io/certmap: hotspotscampaigner-certmap
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  addresses:
+    - type: NamedAddress
+      value: hotspotscampaigner-ip
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: Same

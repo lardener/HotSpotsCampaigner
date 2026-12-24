@@ -16,3 +16,13 @@ target/
 .settings/
 /ssl_cert
 /frontend/coverage
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+crash.log
+crash.*.log

@@ -8,6 +8,7 @@ This folder contains separate, independently-trackable plan files for the engine
 3. [ ] **Security Hardening** → `plan-security.md` — centralize resolver authz, fix reactive `@Transactional` bug, non-root containers, K8s probes/securityContext, consolidate Ingress. *(Steps 2–7 done; step 1 authz interceptor pending.)*
 4. [ ] **Observability** → `plan-observability.md` — add Actuator + Micrometer/Prometheus, quiet logs, structured logging, safe error envelope.
 5. [x] **Frontend Quality** → `plan-frontend-quality.md` — ESLint/Prettier, remove junk test files, expand tests, code-splitting, centralize Apollo client.
+6. [ ] **GCP Migration** → `plan-gcp-migration.md` — migrate from OVHcloud MKS/MySQL/Harbor to GKE Autopilot, Gateway API, Cloud SQL for MySQL, Artifact Registry, and Cloud DNS.
 
 ## Suggested Execution Order (dependencies)
 - Phase A (independent, can run in parallel): CI/CD, DB Migrations, Frontend Quality.

@@ -1,0 +1,9 @@
+project_id              = "hotspotscampaigner-gcp"
+region                  = "us-central1"
+github_repo             = "lardener/HotSpotsCampaigner"
+domain_name             = "hotspotscampaigner.app"
+db_tier                 = "db-f1-micro" # Lowest/hobby tier ("db-g1-small" or "db-custom-1-3840" for higher load/SLA)
+db_disk_size_gb         = 10
+db_deletion_protection  = false         # Flip to true after migrating live OVHcloud data
+gke_deletion_protection = false
+enable_cloud_dns        = false         # Flip to true when migrating DNS to Google Cloud DNS

@@ -1,0 +1,136 @@
+name: Deploy to GKE
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target namespace
+        required: true
+        default: battletech-campaigner
+        type: choice
+        options:
+          - battletech-campaigner
+          - battletech-campaigner-prod
+          - staging
+      dry_run:
+        description: Preview manifests without applying
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write # Required for GCP Workload Identity Federation
+
+jobs:
+  deploy:
+    name: Build, Push & Apply GKE Manifests
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment == 'battletech-campaigner-prod' && 'production' || github.event.inputs.environment }}
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      GKE_CLUSTER_NAME: ${{ vars.GKE_CLUSTER_NAME || 'hotspotscampaigner-gke' }}
+      AR_REPO: ${{ vars.AR_REPO || 'hotspotscampaigner' }}
+      NAMESPACE: ${{ github.event.inputs.environment }}
+      IMAGE_TAG: ${{ github.sha }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate required GCP variables
+        run: |
+          if [[ -z "${GCP_PROJECT_ID}" ]]; then
+            echo "::error::GitHub repository variable GCP_PROJECT_ID must be set."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${{ env.GCP_REGION }}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.3.0
+
+      - name: Build & push backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.backend
+          push: true
+          tags: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/hotspotscampaigner-backend:${{ env.IMAGE_TAG }}
+
+      - name: 'Build & push frontend image (K8s config: empty VITE_API_BASE_URL -> /api fallback)'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.frontend
+          push: true
+          build-args: |
+            VITE_API_BASE_URL=
+          tags: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.AR_REPO }}/hotspotscampaigner-frontend:${{ env.IMAGE_TAG }}
+
+      - name: Copy & prepare GKE manifests
+        env:
+          GCP_MYSQL_HOST: ${{ vars.GCP_MYSQL_HOST }}
+        run: |
+          REGISTRY="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${AR_REPO}"
+          mkdir -p staging
+          cp gcp-namespace.yaml staging/
+          cp gcp-backend-configmap.yaml staging/
+          cp gcp-frontend-configmap.yaml staging/
+          cp gcp-backend-deployment.yaml staging/
+          cp gcp-frontend-deployment.yaml staging/
+          cp gcp-gateway.yaml staging/
+          cp gcp-httproute.yaml staging/
+          cp gcp-backend-policy.yaml staging/
+
+          sed -i "s|image: .*-docker\.pkg\.dev/.*/hotspotscampaigner-backend:.*|image: ${REGISTRY}/hotspotscampaigner-backend:${IMAGE_TAG}|" staging/gcp-backend-deployment.yaml
+          sed -i "s|image: .*-docker\.pkg\.dev/.*/hotspotscampaigner-frontend:.*|image: ${REGISTRY}/hotspotscampaigner-frontend:${IMAGE_TAG}|" staging/gcp-frontend-deployment.yaml
+          sed -i "s|namespace: battletech-campaigner|namespace: ${NAMESPACE}|g" staging/*.yaml
+          sed -i "s|^  name: battletech-campaigner$|  name: ${NAMESPACE}|" staging/gcp-namespace.yaml
+
+          if [[ -n "${GCP_MYSQL_HOST}" ]]; then
+            sed -i "s|MYSQL_HOST: \".*\"|MYSQL_HOST: \"${GCP_MYSQL_HOST}\"|" staging/gcp-backend-configmap.yaml
+          fi
+
+          if grep -q "REPLACE_WITH_CLOUD_SQL_PRIVATE_IP" staging/gcp-backend-configmap.yaml; then
+            echo "::error::MYSQL_HOST is still a placeholder. Set vars.GCP_MYSQL_HOST or update gcp-backend-configmap.yaml."
+            exit 1
+          fi
+
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ env.GKE_CLUSTER_NAME }}
+          location: ${{ env.GCP_REGION }}
+
+      - name: Dry run — preview manifests
+        if: inputs.dry_run == true
+        run: |
+          kubectl -n "$NAMESPACE" apply -f staging/ --dry-run=client -o yaml
+
+      - name: Apply GKE manifests
+        if: inputs.dry_run != true
+        run: |
+          set -euo pipefail
+          kubectl apply -f staging/gcp-namespace.yaml
+          kubectl -n "$NAMESPACE" apply -f staging/
+          kubectl -n "$NAMESPACE" rollout status deployment/backend-deployment --timeout=600s
+          kubectl -n "$NAMESPACE" rollout status deployment/frontend-deployment --timeout=600s
+
+      - name: Rollback on failure
+        if: failure() && inputs.dry_run != true
+        run: |
+          echo "::warning::Deployment failed — rolling back..."
+          kubectl -n "$NAMESPACE" rollout undo deployment/backend-deployment --timeout=120s || echo "Backend rollback failed or not needed"
+          kubectl -n "$NAMESPACE" rollout undo deployment/frontend-deployment --timeout=120s || echo "Frontend rollback failed or not needed"

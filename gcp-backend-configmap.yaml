@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: battletech-campaigner
+data:
+  # Replace with your Cloud SQL for MySQL Private IP (recommended)
+  # or "127.0.0.1" if using the Cloud SQL Auth Proxy sidecar.
+  MYSQL_HOST: "10.40.0.3"
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: "BT_Campaigner"
+  MYSQL_PARAMS: "?allowMultiQueries=true"
+  FRONTEND_PUBLIC_URL: "https://hotspotscampaigner.app"
+  SERVER_FORWARD_HEADERS_STRATEGY: "native"
+  SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
