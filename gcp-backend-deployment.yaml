@@ -7,7 +7,7 @@ metadata:
   labels:
     app: backend
 spec:
-  replicas: 2
+  # Replica count is managed by backend-hpa (min: 2, max: 4)
   selector:
     matchLabels:
       app: backend
@@ -148,3 +148,24 @@ spec:
   selector:
     matchLabels:
       app: backend
+---
+# HorizontalPodAutoscaler for backend pods (minReplicas: 2 preserves zero-downtime upgrades with backend-pdb)
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend-hpa
+  namespace: battletech-campaigner
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend-deployment
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
