@@ -30,7 +30,7 @@ import org.springframework.graphql.test.tester.HttpGraphQlTester;
 import org.springframework.security.test.context.support.WithMockUser;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockUser;
 import org.springframework.test.web.reactive.server.WebTestClient;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -61,7 +61,7 @@ class CampaignLifecycleIntegrationTest {
     // FlywayConfig runs the migrations at startup.
     @Container
     @ServiceConnection
-    static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0.40")
+    static MySQLContainer mysql = new MySQLContainer("mysql:8.0.40")
             .withDatabaseName("BT_Campaigner")
             .withUsername("test")
             .withPassword("test");
