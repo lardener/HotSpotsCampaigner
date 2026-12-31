@@ -26,3 +26,4 @@ target/
 *.tfplan
 crash.log
 crash.*.log
+backups/*

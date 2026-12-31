@@ -26,6 +26,7 @@ import org.jsoup.nodes.Document;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
@@ -128,6 +129,24 @@ class MulBtlScraperTest {
         assertEquals("Inner Sphere", unit.getTechBase());
         assertEquals(2, unit.getTonnage());
         assertEquals(1, unit.getAsSize());
+    }
+
+    @Test
+    void findByModelAndVariant_resolvesUnitCaseInsensitively() {
+        CombatUnit unit = scraper.findByModelAndVariant("marauder", "mad-5m");
+        assertNotNull(unit);
+        assertEquals("Marauder", unit.getModel());
+        assertEquals("MAD-5M", unit.getVariant());
+        assertEquals(1471, unit.getBv());
+        assertEquals(33, unit.getPv());
+        assertEquals(3, unit.getAsSize());
+    }
+
+    @Test
+    void findByModelAndVariant_returnsNullWhenNoMatch() {
+        assertNull(scraper.findByModelAndVariant("Nonexistent Chassis", "XYZ-000"));
+        assertNull(scraper.findByModelAndVariant(null, "MAD-5M"));
+        assertNull(scraper.findByModelAndVariant("", "MAD-5M"));
     }
 
     private Document loadFixture(String name) {

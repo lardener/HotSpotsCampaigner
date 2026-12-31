@@ -75,11 +75,33 @@ public class MulBtlScraper implements UnitScraper {
     private final ObjectMapper objectMapper;
     private final AtomicReference<CachedSnapshot> cache = new AtomicReference<>(null);
 
-    private record CachedSnapshot(Map<String, CombatUnit> units, long loadedAtEpochMs) {
+    private record CachedSnapshot(Map<String, CombatUnit> units,
+            Map<String, CombatUnit> modelVariantIndex,
+            long loadedAtEpochMs) {
 
         boolean isExpired(long ttlMs) {
             return System.currentTimeMillis() - loadedAtEpochMs > ttlMs;
         }
+    }
+
+    /**
+     * Build a case-insensitive lookup index keyed by {@code model|variant}
+     * (both trimmed and lower-cased) so units discovered from other sources can
+     * be resolved in O(1). The index is rebuilt whenever the snapshot is
+     * (re)loaded, so it always reflects the current data file.
+     */
+    private static Map<String, CombatUnit> buildModelVariantIndex(Map<String, CombatUnit> units) {
+        Map<String, CombatUnit> index = new HashMap<>(units.size() * 2);
+        for (CombatUnit unit : units.values()) {
+            String key = indexKey(unit.getModel(), unit.getVariant());
+            // First write wins if duplicate keys exist; MUL designations are unique.
+            index.putIfAbsent(key, unit);
+        }
+        return index;
+    }
+
+    private static String indexKey(String model, String variant) {
+        return nullSafe(model).trim().toLowerCase() + "|" + nullSafe(variant).trim().toLowerCase();
     }
 
     public MulBtlScraper() {
@@ -138,7 +160,40 @@ public class MulBtlScraper implements UnitScraper {
         return unit;
     }
 
+    /**
+     * Look up a unit in the cached MUL snapshot by its chassis (model) and
+     * variant names, e.g. {@code ("Marauder", "MAD-5M")}. Matching is
+     * case-insensitive and trims surrounding whitespace. Returns {@code null}
+     * when no unit matches.
+     *
+     * <p>
+     * This is intended for cross-referencing units discovered from other
+     * sources (such as Flechs record sheets) that only reliably provide a
+     * designation, so the richer MUL statistics (BV, PV, Alpha Strike size,
+     * type, tech base, tonnage) can be attached.</p>
+     */
+    public CombatUnit findByModelAndVariant(String model, String variant) {
+        if (model == null || model.isBlank()) {
+            return null;
+        }
+        return getOrLoadSnapshotInternal().modelVariantIndex().get(indexKey(model, variant));
+    }
+
+    private static String nullSafe(String value) {
+        return value == null ? "" : value;
+    }
+
     private Map<String, CombatUnit> getOrLoadSnapshot() {
+        return getOrLoadSnapshotInternal().units();
+    }
+
+    /**
+     * Return the current cached snapshot, loading (or reloading, once the TTL
+     * has elapsed) it from the data source if necessary. The returned snapshot
+     * carries both the slug-keyed unit map and the model/variant index, so the
+     * two stay consistent and the index is recomputed on every reload.
+     */
+    private CachedSnapshot getOrLoadSnapshotInternal() {
         CachedSnapshot cached = cache.get();
         if (cached == null || cached.isExpired(cacheTtlMs)) {
             synchronized (this) {
@@ -146,14 +201,15 @@ public class MulBtlScraper implements UnitScraper {
                 if (cached == null || cached.isExpired(cacheTtlMs)) {
                     log.info("Loading MUL unit database from {}: {}", dataUrl, dataUrl);
                     Map<String, CombatUnit> map = loadUnitsMapFromUrl(dataUrl);
-                    CachedSnapshot fresh = new CachedSnapshot(map, System.currentTimeMillis());
+                    Map<String, CombatUnit> index = buildModelVariantIndex(map);
+                    CachedSnapshot fresh = new CachedSnapshot(map, index, System.currentTimeMillis());
                     cache.set(fresh);
                     cached = fresh;
                     log.info("Successfully loaded {} units from MUL database.", map.size());
                 }
             }
         }
-        return cached.units();
+        return cached;
     }
 
     private Map<String, CombatUnit> loadUnitsMapFromUrl(String url) {
